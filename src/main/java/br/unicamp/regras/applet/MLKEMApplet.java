@@ -226,7 +226,7 @@ public class MLKEMApplet extends Applet {
 
         if (level == 1 || level == 2) {
             // ML-KEM-512
-            packedDK = new byte[MLKEM512SKBytes]; // 1623 bytes
+            packedDK = new byte[MLKEM512SKBytes]; // 1632 bytes
             bufC = transientByteArray(MLKEM512CTBytes); // 768 bytes
             bufCRed = transientByteArray(MLKEM512CTBytes); // 768 bytes
         }

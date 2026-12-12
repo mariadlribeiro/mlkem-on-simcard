@@ -32,11 +32,12 @@ The repository is organized as follows:
 ```text
 mlkem-on-simcard/
 ├── src/
-│   ├── main/java/br/unicamp/ic/mlkem/
-│   │   └── MLKEMApplet.java              # Main logic of the ML-KEM algorithm for Java Card
+│   ├── main/java/br/unicamp/regras/
+│   │   ├── sec_app/MLKEMApplet.java      # Main logic of the ML-KEM algorithm for Java Card (applet for practical use)
+│   │   └── applet/MLKEMApplet.java       # Same applet with test methods exposed (used by the tests; see Security Concerns)
 │   │
 │   └── test/
-│       ├── java/br/unicamp/ic/mlkem/
+│       ├── java/br/unicamp/regras/test/
 │       │   ├── DecapsulationTest.java    # Validation of decapsulation against NIST vectors
 │       │   ├── EncapsulationTest.java    # Validation of encapsulation against NIST vectors
 │       │   ├── KeyGenerationTest.java    # Validation of key generation against NIST vectors
@@ -130,7 +131,7 @@ As a recommendation, we have the following minimum specifications for the execut
 **Software Requirements:**
 - Operating System: Linux, Windows, or MacOS
 - Java Development Kit (JDK): Version 17
-- Apache Maven: Version 3.11.0
+- Apache Maven: Version 3.8 or later (3.8.7 is the version packaged in Ubuntu 24.04)
 - Internet access to download Maven dependencies
 
 # Dependencies
@@ -140,7 +141,7 @@ To execute the artifact, the following dependencies are required:
 | Dependency             | Version     | Need in the Project                                                                                                   | Installation |
 |:-----------------------|:------------|:----------------------------------------------------------------------------------------------------------------------| :--- |
 | **JDK**                | 17          | Base Java execution and compilation environment required to run the project.                                          | Manual |
-| **Apache Maven**       | 3.11.0      | Dependency manager and build automation, responsible for compiling and running the tests.                             | Manual |
+| **Apache Maven**       | 3.8+        | Dependency manager and build automation, responsible for compiling and running the tests.                             | Manual |
 | **jCardSim**\*         | 3.0.6.0     | Java Card API simulator that allows running and testing the applet on the desktop without a physical smart card.        | Automatic |
 | **org.json**\*         | 20231013    | Required to read, parse, and process the JSON files containing the NIST test vectors (KATs).                          | Automatic |
 | **JUnit 5**\*          | 5.10.0      | Testing framework used to structure, automate, and validate the tests.                | Automatic |
@@ -170,21 +171,31 @@ sudo apt-get update
 # Install JDK 17, Maven and Git
 sudo apt-get install -y git maven openjdk-17-jdk
 
-# Clone the artifact repository
-git clone https://github.com/regras/mlkem-on-simcard
+# The maven package may install another JDK (e.g., 21) and make it the default.
+# Make sure JDK 17 is used in this shell:
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version   # must show version 17
+mvn -version    # must show "Java version: 17..."
 
-# Access the project directory
+# Clone the artifact repository and select the evaluated version
+git clone https://github.com/mariadlribeiro/mlkem-on-simcard
 cd mlkem-on-simcard
+git checkout v1.0.1
 ```
+
+On ARM machines, the JDK directory is `/usr/lib/jvm/java-17-openjdk-arm64`.
 # Minimal Test
 
-The minimal test consists of running the applet's correctness tests, which validate the ML-KEM key generation, encapsulation, and decapsulation against the NIST Known Answer Tests (KATs).
+The minimal test compiles the project and runs the key generation test, which validates the applet against the NIST Known Answer Tests (KATs) for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The full test suite is run in Claim #1.
 
-To execute it, simply run the command below, after installing the dependencies and cloning the repository.
+To execute it, run the command below in the project directory, after installing the dependencies and cloning the repository.
 
 ```bash
-mvn clean compile
+mvn clean test -Dtest=KeyGenerationTest
 ```
+
+The test passes if the output shows three `[SUCESS]` messages (one per security level) and Maven ends with `BUILD SUCCESS`.
 
 In case the dependencies are not correctly installed, the command will fail, and an error message will be displayed, indicating the missing dependencies.
 
@@ -240,7 +251,7 @@ So, the memory consumption of the applet's `MLKEMApplet()` function is available
 
     if (level == 1 || level == 2) {
         // ML-KEM-512
-        packedDK = new byte[MLKEM512SKBytes]; // 1623 bytes
+        packedDK = new byte[MLKEM512SKBytes]; // 1632 bytes
         bufC = transientByteArray(MLKEM512CTBytes); // 768 bytes
         bufCRed = transientByteArray(MLKEM512CTBytes); // 768 bytes
     }
@@ -278,20 +289,20 @@ This table is reproduced below, with the detailed memory consumption for each ML
       <td rowspan="3"><strong>ML-KEM-512</strong></td>
       <td>Key Generation</td>
       <td>2,679</td>
-      <td>1,623</td>
-      <td>4,302</td>
+      <td>1,632</td>
+      <td>4,311</td>
     </tr>
     <tr>
       <td>Encapsulation</td>
       <td>3,447</td>
-      <td>1,655</td>
-      <td>5,102</td>
+      <td>1,664</td>
+      <td>5,111</td>
     </tr>
     <tr>
       <td>Decapsulation</td>
       <td>4,215</td>
-      <td>1,655</td>
-      <td>5,870</td>
+      <td>1,664</td>
+      <td>5,879</td>
     </tr>
     <!-- ML-KEM-768 Block -->
     <tr>
@@ -335,6 +346,10 @@ This table is reproduced below, with the detailed memory consumption for each ML
     </tr>
   </tbody>
 </table>
+
+**How the table is computed.** RAM is the sum of the transient allocations of the constructor: 407 B of SHAKE buffers + 3 × 512 B (`bufNoise`, `bufMatrix`, `bufPolyTemp`) + 672 B (`hashBuffer`) + 64 B (`seedBuf`) = 2,679 B for key generation, plus one ciphertext buffer (`bufC`) for encapsulation and two (`bufC` and `bufCRed`) for decapsulation. Flash is the persistent decapsulation key `packedDK` (1,632 / 2,400 / 3,168 B), plus 32 B for `secretKey` in encapsulation and decapsulation. In the code, `secretKey` and `message` (32 B each) are allocated as transient arrays (RAM); `message` is not included in the table.
+
+**Correction.** Earlier versions of this README and of the code comment in `MLKEMApplet.java` gave 1,623 B for the ML-KEM-512 decapsulation key. The size computed from the constants (`MLKEM512SKBytes` = 768 + 800 + 32 + 32) is 1,632 B, and the ML-KEM-512 rows above use this value.
 
 ## Claim #3: Applet Execution Time
 
@@ -426,7 +441,9 @@ The result of this work is described in Table 4 of the article, reproduced below
   </tbody>
 </table>
 
-\* The ratio column is not extracted during the JMH testing, only after the data results. 
+\* The ratio column is not extracted during the JMH testing, only after the data results.
+
+**Benchmark configuration.** Both benchmark classes (`Time_MLKEMApplet` and `Time_KyberJCE`, in `src/test/java/br/unicamp/regras/test/`) use JMH 1.37 with `Mode.AverageTime`, results in milliseconds, 3 warmup iterations of 1 s, 5 measurement iterations of 1 s and 1 fork. The full run takes about 3 minutes. 
 
 # LICENSE
 
